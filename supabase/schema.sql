@@ -135,8 +135,12 @@ create table public.user_push_tokens (
 
 alter table public.user_push_tokens enable row level security;
 
--- Users can remove their own tokens (on sign-out). Tokens are saved through the
--- function below and read only by the push-notification edge function.
+-- Users can find and remove their own tokens (on sign-out). Postgres needs the read
+-- policy too: without it, the delete finds no rows and silently does nothing.
+-- Tokens are saved through the function below.
+create policy "Users read their own tokens" on public.user_push_tokens
+  for select to authenticated using (auth.uid() = user_id);
+
 create policy "Users delete their own tokens" on public.user_push_tokens
   for delete to authenticated using (auth.uid() = user_id);
 
@@ -185,3 +189,17 @@ grant update (is_read) on public.notifications to authenticated;
 -- 7. REALTIME: live chat replies, status changes and new notifications -----------
 alter publication supabase_realtime
   add table public.support_messages, public.support_sessions, public.notifications;
+
+-- 8. TABLE ACCESS ----------------------------------------------------------------
+-- New Supabase projects keep every new table closed until you grant access to it.
+-- Grants decide WHO can use a table; the policies above decide WHICH ROWS they see.
+-- The app (signed-in users). What it may insert or update is also set in sections 1-6:
+grant select on public.users, public.support_sessions, public.support_messages,
+  public.faq_responses, public.user_push_tokens, public.notifications to authenticated;
+grant insert on public.support_messages to authenticated;
+grant delete on public.user_push_tokens to authenticated;
+
+-- The edge functions (server only):
+grant select, insert, update, delete on public.users, public.support_sessions,
+  public.support_messages, public.faq_responses, public.user_push_tokens,
+  public.notifications to service_role;
